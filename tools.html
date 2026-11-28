@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zip ke APK</title>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#e8eef0;--ink:#0e2a30;--mut:#53707a;--hijau:#3ddc84;--putih:#fff;--garis:#b9ccd2}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1a1e;--ink:#e3f1f4;--mut:#8fb0b8;--putih:#12272d;--garis:#26434b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Familjen Grotesk',system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:32px 18px 64px}
+h1{font-size:2.4rem;line-height:1.05;letter-spacing:-.03em;margin:0 0 8px}
+p{margin:0 0 16px;color:var(--mut)}
+#drop{display:block;border:3px dashed var(--ink);border-radius:14px;padding:36px 16px;text-align:center;cursor:pointer;background:var(--putih);font-weight:600}
+#drop.on,#drop.ok{background:var(--ink);color:var(--hijau);border-style:solid}
+#drop small{display:block;font-weight:400;color:inherit;opacity:.8;margin-top:4px}
+input[type=file]{display:none}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+.g .l{grid-column:1/-1}
+label{font-weight:600;font-size:.9rem;display:block}
+input:not([type=file]),select{width:100%;font:inherit;padding:9px 10px;margin-top:4px;border:2px solid var(--ink);border-radius:8px;background:var(--putih);color:var(--ink)}
+input[type=color]{padding:2px;height:44px}
+button{font:inherit;font-weight:700;width:100%;margin-top:22px;padding:14px;border:2px solid var(--ink);border-radius:10px;background:var(--hijau);color:#04210f;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#log{margin-top:14px;min-height:1.5em;font-weight:600}
+.err{color:#c4262e}
+ol{padding-left:22px;color:var(--mut)}ol li{margin-bottom:6px}ol b{color:var(--ink)}
+h2{font-size:1.2rem;margin:36px 0 8px}
+code{background:var(--putih);padding:1px 6px;border-radius:4px;border:1px solid var(--garis)}
+</style>
+</head>
+<body>
+<main>
+<h1>Ubah ZIP website jadi proyek APK</h1>
+<p>Unggah ZIP berisi <code>index.html</code>, atur nama dan ikon aplikasi, lalu unduh proyek Android yang siap dibuild menjadi APK. Semua diproses di browser, file tidak dikirim ke server.</p>
+
+<label id="drop" for="zip">Pilih atau seret file ZIP ke sini<small id="info">Berisi index.html, CSS, JS, gambar</small></label>
+<input type="file" id="zip" accept=".zip,application/zip">
+
+<div class="g">
+ <div class="l"><label>Nama aplikasi<input id="nama" value="Aplikasi Saya"></label></div>
+ <div class="l"><label>Package name<input id="pkg" value="com.contoh.aplikasi" spellcheck="false"></label></div>
+ <div><label>Versi<input id="ver" value="1.0"></label></div>
+ <div><label>Orientasi<select id="ori"><option value="unspecified">Otomatis</option><option value="portrait">Potret</option><option value="landscape">Lanskap</option></select></label></div>
+ <div><label>Warna ikon<input type="color" id="warna" value="#3ddc84"></label></div>
+ <div><label>Gambar ikon (opsional)<input type="file" id="ikon" accept="image/*" style="display:block;margin-top:10px"></label></div>
+</div>
+<button id="go" disabled>Buat proyek APK</button>
+<div id="log" role="status"></div>
+
+<h2>Cara mendapatkan APK-nya</h2>
+<p>Browser tidak bisa mengompilasi dan menandatangani APK sendiri, jadi build dilakukan gratis di GitHub.</p>
+<ol>
+<li><b>Ekstrak</b> proyek hasil unduhan, lalu buat repositori baru di GitHub.</li>
+<li><b>Unggah</b> semua isinya, termasuk folder <code>.github</code>, ke repositori itu.</li>
+<li>Buka tab <b>Actions</b>, tunggu build selesai (sekitar 3 menit), lalu unduh <code>app-debug.apk</code> dari bagian Artifacts.</li>
+</ol>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+let src=null, base='';
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const log=(t,e)=>{$('log').textContent=t;$('log').className=e?'err':''};
+
+async function muat(f){
+  if(!f)return;
+  try{
+    src=await JSZip.loadAsync(f);
+    const names=Object.keys(src.files).filter(n=>!src.files[n].dir&&!n.startsWith('__MACOSX')&&!n.includes('.DS_Store'));
+    const idx=names.filter(n=>/(^|\/)index\.html$/i.test(n)).sort((a,b)=>a.split('/').length-b.split('/').length)[0];
+    if(!idx){src=null;$('go').disabled=true;$('drop').className='';return log('index.html tidak ditemukan di dalam ZIP. Pastikan file utama bernama index.html.',1)}
+    base=idx.slice(0,idx.length-'index.html'.length);
+    src._names=names.filter(n=>n.startsWith(base));
+    $('drop').className='ok';
+    $('info').textContent=`${f.name}: ${src._names.length} file siap dikemas`;
+    $('go').disabled=false;log('');
+  }catch(e){src=null;$('go').disabled=true;log('File ZIP tidak bisa dibaca. Coba buat ulang ZIP-nya.',1)}
+}
+$('zip').onchange=e=>muat(e.target.files[0]);
+const dz=$('drop');
+['dragover','dragenter'].forEach(v=>dz.addEventListener(v,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(v=>dz.addEventListener(v,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>muat(e.dataTransfer.files[0]));
+
+function buatIkon(file,warna,huruf){
+  return new Promise(res=>{
+    const c=document.createElement('canvas');c.width=c.height=192;const x=c.getContext('2d');
+    const selesai=()=>c.toBlob(res,'image/png');
+    if(file){const im=new Image();im.onload=()=>{x.drawImage(im,0,0,192,192);selesai()};im.onerror=()=>{gambarHuruf();selesai()};im.src=URL.createObjectURL(file)}
+    else{gambarHuruf();selesai()}
+    function gambarHuruf(){x.fillStyle=warna;x.fillRect(0,0,192,192);x.fillStyle='#0e2a30';x.font='700 110px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(huruf,96,102)}
+  });
+}
+
+$('go').onclick=async()=>{
+  const nama=$('nama').value.trim(), pkg=$('pkg').value.trim(), ver=$('ver').value.trim()||'1.0';
+  if(!nama)return log('Isi nama aplikasi.',1);
+  if(!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(pkg))return log('Package name tidak valid. Contoh yang benar: com.sekolah.kelasku (huruf kecil, minimal dua bagian dipisah titik).',1);
+  $('go').disabled=true;log('Mengemas proyek...');
+  try{
+    const z=new JSZip(), A='app/src/main/';
+    for(const n of src._names)z.file(A+'assets/www/'+n.slice(base.length),await src.file(n).async('uint8array'));
+    const ikon=await buatIkon($('ikon').files[0],$('warna').value,nama[0].toUpperCase());
+    z.file(A+'res/mipmap-xxxhdpi/ic_launcher.png',ikon);
+    z.file(A+'AndroidManifest.xml',`<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:label="${esc(nama)}" android:icon="@mipmap/ic_launcher" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="${$('ori').value}" android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`);
+    z.file(A+'java/'+pkg.replace(/\./g,'/')+'/MainActivity.java',`package ${pkg};
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+public class MainActivity extends Activity {
+    private WebView web;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (u.getScheme() != null && u.getScheme().startsWith("http")) {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                    return true;
+                }
+                return false;
+            }
+        });
+        web.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
+}
+`);
+    z.file('app/build.gradle',`plugins { id 'com.android.application' }
+android {
+    namespace '${pkg}'
+    compileSdk 34
+    defaultConfig {
+        applicationId '${pkg}'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '${ver.replace(/'/g,'')}'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+`);
+    z.file('build.gradle',"plugins { id 'com.android.application' version '8.5.2' apply false }\n");
+    z.file('settings.gradle',"pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositories { google(); mavenCentral() } }\nrootProject.name = 'App'\ninclude ':app'\n");
+    z.file('gradle.properties','android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n');
+    z.file('.gitignore','build/\n.gradle/\nlocal.properties\n');
+    z.file('.github/workflows/build.yml',`name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/*.apk
+`);
+    const blob=await z.generateAsync({type:'blob',compression:'DEFLATE'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=pkg.split('.').pop()+'-proyek-apk.zip';a.click();
+    log('Proyek berhasil dibuat dan diunduh. Lanjutkan dengan langkah build di bawah.');
+  }catch(e){log('Gagal membuat proyek: '+e.message,1)}
+  $('go').disabled=false;
+};
+</script>
+</body>
+</html>
